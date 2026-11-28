@@ -5398,6 +5398,47 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn test_get_blocks_clamps_end_slot_before_checking_range() {
+        // Agave clamps the end slot to the latest slot before it checks the range.
+        let setup = TestSetup::new(SurfpoolFullRpc);
+        setup.context.svm_locker.with_svm_writer(|svm_writer| {
+            svm_writer.latest_epoch_info.absolute_slot = 150;
+        });
+
+        let result = setup
+            .rpc
+            .get_blocks(
+                Some(setup.context.clone()),
+                100,
+                Some(RpcBlocksConfigWrapper::EndSlotOnly(Some(1_000_000))),
+                None,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(result.last(), Some(&150));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_get_blocks_no_end_slot_caps_range() {
+        // Without an end slot, Agave returns at most the maximum range.
+        let setup = TestSetup::new(SurfpoolFullRpc);
+        setup.context.svm_locker.with_svm_writer(|svm_writer| {
+            svm_writer.latest_epoch_info.absolute_slot = 600_100;
+        });
+
+        let result = setup
+            .rpc
+            .get_blocks(Some(setup.context.clone()), 100, None, None)
+            .await
+            .unwrap();
+
+        assert_eq!(result.first(), Some(&100));
+        assert_eq!(result.last(), Some(&500_100));
+        assert_eq!(result.len(), 500_001);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn test_get_blocks_no_end_slot() {
         let setup = TestSetup::new(SurfpoolFullRpc);
 
